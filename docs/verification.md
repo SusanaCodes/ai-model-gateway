@@ -132,6 +132,9 @@ Every completion attempt, direct or via the gateway, in either region:
 11:35Z  eu-west-1  direct   ThrottlingException: Too many tokens per day ...   (final review, fresh session)
 11:35Z  eu-west-1  gateway  429 BedrockException - Too many tokens per day ...   (final review)
 17:44Z  eu-west-1  direct   ThrottlingException: Too many tokens per day ...   (follow-up ticket, fresh session)
+17:51Z  eu-west-1  direct   ThrottlingException: Too many tokens per day ...   (follow-up ticket, second re-check)
+17:51Z  eu-west-1  gateway  429 litellm.RateLimitError: BedrockException - Too many tokens per day ...
+                            "No fallback was attempted."
 ```
 
 The follow-up re-check on 2026-12-12 at 17:44 UTC used a fresh 15-minute
@@ -375,5 +378,143 @@ documented.
 
 ## 12. GitHub Actions
 
-Not yet executed remotely at the time of this section's writing; results are
-appended below once the repository is published.
+Not executed remotely: the repository has not been published (section 13).
+Both workflows remain NOT VERIFIED as remote runs. There are no run URLs to
+record. The local equivalents of both workflows pass (section 13).
+
+## 13. Follow-up ticket: live Bedrock and remote CI verification (17:51 to 17:53 UTC)
+
+Scope: verification and publication only. No functional change was made to
+the repository in this ticket; the only commits are evidence and
+documentation. Commit under test: `d920653`.
+
+### 13.1 Outcome by task
+
+| # | Task | Status | Evidence class |
+|---|---|---|---|
+| F1 | AWS authentication valid for the configured sandbox profile; short-lived credentials only | PASS | live AWS (read-only) |
+| F2 | Bedrock verification hold and invocation restrictions resolved | FAIL: not resolved; external blocker | live AWS |
+| F3 | Successful direct Bedrock invocation | BLOCKED | live AWS |
+| F4 | Gateway started in explicit Bedrock mode, mode confirmed from the running gateway | PASS | live gateway |
+| F5 | Successful gateway invocation through `platform-model` | BLOCKED (429 from Bedrock, no fallback) | live gateway |
+| F6 | Handover client and runbook summariser return real model responses | BLOCKED, not attempted | none |
+| F7 | Two full live demonstration cycles with fresh keys | BLOCKED, not attempted | none |
+| F8 | Live: unauthenticated rejection, model restriction, privilege separation, targeted revocation | NOT RUN in this ticket (lifecycle-only Bedrock-mode runs exist in section 8) | none new |
+| F9 | Live: summariser continues to complete after the handover key is revoked | BLOCKED, not attempted | none |
+| F10 | Bedrock clean-checkout reproduction | NOT RUN (conditional on F3 to F7) | none |
+| F11 | Gitleaks over full history and tracked files | PASS | local |
+| F12 | Environment files, AWS credentials, admin and application keys excluded from Git | PASS | local |
+| F13 | GitHub CLI authenticated as `SusanaCodes` | BLOCKED: stored token invalid; re-authentication needs the owner | local |
+| F14 | Existence of `SusanaCodes/ai-model-gateway` checked before creating anything | PASS: does not exist | remote, read-only |
+| F15 | Public repository created, `main` pushed, public access confirmed | BLOCKED by F13 | none |
+| F16 | Both GitHub Actions workflows succeed remotely | NOT RUN (blocked by F15) | none |
+| F17 | Deterministic integration tests run without AWS credentials | PASS locally; remote NOT RUN | local, mock |
+| F18 | Deterministic mock demonstration, two cycles, and test suite (regression) | PASS | local, mock |
+
+No live Bedrock completion exists anywhere in this document. Every successful
+completion recorded here came from the mock upstream and is labelled as such.
+
+### 13.2 AWS readiness (live, read-only except one 16-token invocation attempt)
+
+```
+profile                agenttrail (the only configured profile); no ~/.aws/credentials file
+identity               arn:aws:iam::<redacted>:user/<redacted>      (aws sts get-caller-identity)
+credential type        access key prefix ASIA, session token present, expiry 18:05Z (15-minute session)
+inference profile      eu.amazon.nova-lite-v1:0  SYSTEM_DEFINED  ACTIVE
+destination regions    eu-central-1, eu-north-1, eu-west-1, eu-west-3
+applied quotas, eu-west-1, Amazon Nova Lite:
+  Cross-region model inference requests per minute      0   (not adjustable)
+  Cross-region model inference tokens per minute        0   (adjustable)
+  Model invocation max tokens per day                   0   (not adjustable)
+$ ./scripts/bedrock-direct-check.sh
+== converse ==
+An error occurred (ThrottlingException) when calling the Converse operation (reached max retries: 2):
+Too many tokens per day, please wait before trying again.
+```
+
+No interactive sign-in was needed. No account, IAM user, access key, quota
+request or other AWS resource was created or changed.
+
+### 13.3 Gateway in Bedrock mode (live gateway, upstream refused)
+
+```
+$ ./scripts/refresh-aws-credentials.sh     wrote .env.aws (mode 600); session expires at 18:05Z
+$ ./scripts/gateway-up.sh bedrock          gateway reports platform-model -> bedrock/eu.amazon.nova-lite-v1:0 ... mode confirmed
+$ ./scripts/gateway-check.sh
+PASS  /health/liveliness -> 200
+PASS  /health/readiness -> 200 {"status":"healthy","db":"connected"}
+PASS  unauthenticated /v1/models rejected -> 401
+MODE  bedrock upstream (bedrock/eu.amazon.nova-lite-v1:0)
+PASS  alias 'platform-model' listed; aliases: platform-model
+FAIL  chat completion -> 429 "litellm.RateLimitError: BedrockException - {"message":"Too many tokens per day,
+      please wait before trying again."} ... No fallback was attempted."
+PASS  gateway published on 127.0.0.1:4000
+PASS  postgres has no published ports
+PASS  host listener for :4000 is loopback only
+PASS  no host listener on :5432
+RESULT: one or more checks failed
+```
+
+The mock container was not running during this check (removed as an orphan by
+the Bedrock-mode start). Because both the direct and the gateway invocation
+were refused, the live client runs, the two live demonstration cycles and the
+Bedrock clean-checkout reproduction were not attempted. The stack was then
+returned to mock mode, its state before this ticket.
+
+### 13.4 Deterministic mock regression (local, 17:52 UTC)
+
+```
+$ ./scripts/gateway-up.sh mock     gateway reports platform-model -> openai/mock-deterministic-v1 ... mode confirmed
+$ ./scripts/demo-run.sh            cycle 1: 22 PASS, SUMMARY mode=mock failures=0 blocked=0, exit 0
+$ ./scripts/demo-run.sh            cycle 2: 22 PASS, SUMMARY mode=mock failures=0 blocked=0, exit 0
+                                   aliases shared between the two cycles: 0; key files left in .keys/: 0
+$ GATEWAY_UPSTREAM_MODE=mock python3 -W error::ResourceWarning tests/test_gateway_integration.py
+                                   Ran 5 tests  OK   (includes test_4_mock_mode_receives_no_aws_credentials)
+```
+
+These are the same commands the `gateway-integration` workflow runs. They
+are local results, not remote CI results.
+
+### 13.5 Security verification (local)
+
+```
+$ gitleaks git . --log-opts="--all -m" --max-archive-depth 2 --redact --ignore-gitleaks-allow --no-banner
+3 commits scanned.   no leaks found        (same command as the security-hygiene workflow)
+$ ./scripts/secret-scan.sh
+== scan 1: files Git would commit (30 files) ==   no leaks found   PASS
+== scan 2: full working tree ==   findings in gitignored files only (expected): 3 in .env, 3 in .env.aws
+git check-ignore      .env, .env.aws, .keys/<app>.key           all ignored
+git log --all         paths ever committed matching env, key or credential patterns:
+                      .env.example, .env.aws.example, scripts/refresh-aws-credentials.sh (placeholders and a script)
+git grep              no gateway-key-shaped, AWS-access-key-shaped or 12-digit account strings in tracked files
+git status            clean before the evidence commit
+```
+
+### 13.6 GitHub publication (blocked)
+
+```
+$ gh auth status
+X Failed to log in to github.com account SusanaCodes (default)
+- The token in default is invalid.
+$ git ls-remote git@github.com:SusanaCodes/ai-model-gateway.git      (existing SSH key, authenticates as SusanaCodes)
+ERROR: Repository not found.
+$ curl https://api.github.com/repos/SusanaCodes/ai-model-gateway      (anonymous)
+HTTP 404
+```
+
+The repository does not exist, publicly or privately. Creating it needs an
+authenticated API session, and renewing the GitHub CLI token is an
+interactive sign-in by the owner, who had no access to the second factor
+during this ticket. No workaround was attempted. Nothing was created or
+pushed; no remote is configured. The local `main` is ready to publish as is.
+
+### 13.7 Manual actions that unblock the remainder
+
+1. AWS: wait for, or ask AWS Support about, the new-account verification
+   hold. The signal that it has cleared is a non-zero "Model invocation max
+   tokens per day" quota for Amazon Nova Lite in `eu-west-1`, and
+   `./scripts/bedrock-direct-check.sh` ending in `PASS`.
+2. GitHub: `gh auth login -h github.com`, then confirm `gh auth status`
+   shows `SusanaCodes`.
+3. Then: `gh repo create SusanaCodes/ai-model-gateway --public --source . --remote origin --push`,
+   and record the two workflow run URLs in section 12.

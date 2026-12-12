@@ -181,8 +181,8 @@ EU but is not UK-only. Switching back to London once quotas are raised is a
 two-line change to `litellm/config.yaml` with no client impact. No automatic
 regional failover is configured.
 
-**Account state.** At the time of writing the sandbox account is in AWS's
-new-account verification hold. Bedrock returns "Your account is currently
+**Account state.** As last checked on 2026-12-12 at 17:51 UTC the sandbox
+account is in AWS's new-account verification hold. Bedrock returns "Your account is currently
 being verified" or daily-token throttling for every completion attempt, in
 both regions. The gateway signs and delivers requests correctly; the upstream
 declines them. Real model completions are therefore BLOCKED, not verified.
@@ -205,7 +205,8 @@ CI (`.github/workflows/`): `permissions: {}` with `contents: read` per job,
 actions pinned to commits, Gitleaks fetched as a checksum-verified binary,
 run-local random secrets, and `always()` teardown. The workflows have been
 validated as YAML and run as equivalent local commands; they have not yet
-executed remotely because nothing has been pushed.
+executed remotely because nothing has been pushed: the repository is not yet
+published (see `docs/verification.md` section 13).
 
 ## Verification evidence
 
@@ -222,7 +223,8 @@ summary:
   cycles with fresh keys, the full integration suite.
 - Blocked (AWS account state): any real Bedrock completion, directly or via
   the gateway.
-- Not verified: remote execution of the CI workflows.
+- Not verified: remote execution of the CI workflows; publication to GitHub
+  (CLI re-authentication pending).
 
 ## Limitations and production considerations
 
