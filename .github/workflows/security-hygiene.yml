@@ -1,0 +1,84 @@
+# Security hygiene: secret scan.
+#
+# Adapted from the agenttrail repository's security-hygiene workflow. The
+# dependency-audit job is omitted here because the application clients use
+# only the Python standard library and there are no dependency lock files to
+# audit. If a third-party dependency is ever added, reinstate that job with a
+# hash-locked requirements file.
+#
+# secret-scan runs Gitleaks over the full fetched history and the checked-out
+# tree with redacted output, so a matched value never reaches the log. It
+# fails on a finding and on a scanner error. Nothing is allow-listed: there is
+# no Gitleaks config, ignore file or baseline.
+#
+# This YAML alone cannot block merges: a ruleset or branch protection on the
+# default branch must additionally require the `secret-scan` check.
+
+name: security-hygiene
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    # Daily at 06:17 UTC.
+    - cron: "17 6 * * *"
+  workflow_dispatch: {}
+
+permissions: {}
+
+concurrency:
+  group: security-hygiene-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secret-scan:
+    name: secret-scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      GITLEAKS_VERSION: "8.30.1"
+      # SHA-256 of gitleaks_8.30.1_linux_x64.tar.gz, from the release's
+      # published gitleaks_8.30.1_checksums.txt. Re-verified 2026-12-12.
+      GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+    steps:
+      - name: Check out repository with full history
+        # actions/checkout v7.0.1 (tag commit verified 2026-12-12)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Gitleaks is fetched as a release binary and verified against a pinned
+      # checksum instead of through a third-party action. A download or
+      # checksum failure fails the job.
+      - name: Install Gitleaks (checksum-verified)
+        run: |
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl --fail --silent --show-error --location \
+            --proto '=https' --tlsv1.2 --max-time 120 \
+            --output "${RUNNER_TEMP}/${archive}" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}"
+          echo "${GITLEAKS_SHA256}  ${RUNNER_TEMP}/${archive}" | sha256sum --check --strict
+          mkdir -p "${RUNNER_TEMP}/gitleaks"
+          tar -xzf "${RUNNER_TEMP}/${archive}" -C "${RUNNER_TEMP}/gitleaks" gitleaks
+          "${RUNNER_TEMP}/gitleaks/gitleaks" version
+
+      # --redact keeps matched values out of the log.
+      # --ignore-gitleaks-allow stops an inline allow-comment from
+      # suppressing a finding. Exit 1 on a leak; any other non-zero
+      # exit is a scanner error and also fails the job.
+      - name: Scan full Git history
+        run: |
+          "${RUNNER_TEMP}/gitleaks/gitleaks" git . \
+            --log-opts="--all -m" --max-archive-depth 2 \
+            --redact --ignore-gitleaks-allow --no-banner
+
+      - name: Scan working tree
+        run: |
+          "${RUNNER_TEMP}/gitleaks/gitleaks" dir . \
+            --max-archive-depth 2 \
+            --redact --ignore-gitleaks-allow --no-banner

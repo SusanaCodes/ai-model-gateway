@@ -1,0 +1,77 @@
+# Deterministic gateway integration tests.
+#
+# Starts the gateway in offline demonstration mode (deterministic mock
+# upstream, no AWS credentials) and runs tests/test_gateway_integration.py,
+# which asserts real HTTP status codes, response structure and client exit
+# codes for the application onboarding and revocation lifecycle. A test
+# failure fails the job. Containers, the generated admin key and any
+# application keys are removed afterwards whatever the outcome.
+#
+# This proves gateway integration, access control and client behaviour. It
+# does not exercise AWS Bedrock.
+
+name: gateway-integration
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+permissions: {}
+
+concurrency:
+  group: gateway-integration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mock-upstream-tests:
+    name: mock-upstream-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Check out repository
+        # actions/checkout v7.0.1 (tag commit verified 2026-12-12)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Tool versions
+        run: |
+          docker version --format 'docker {{.Server.Version}}'
+          docker compose version
+          python3 --version
+          jq --version
+          curl --version | head -n1
+
+      # Random, run-local admin key, salt key and database password. Nothing
+      # is read from repository or organisation secrets.
+      - name: Generate run-local gateway secrets
+        run: ./scripts/bootstrap-env.sh
+
+      - name: Start gateway in mock mode
+        timeout-minutes: 8
+        run: ./scripts/gateway-up.sh mock
+
+      - name: Run integration tests
+        timeout-minutes: 8
+        env:
+          GATEWAY_UPSTREAM_MODE: mock
+        run: python3 tests/test_gateway_integration.py
+
+      - name: Gateway logs on failure (redacted)
+        if: failure()
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.mock.yml logs --no-color --tail 200 \
+            | sed -E 's/sk-[A-Za-z0-9_-]{8,}/sk-<redacted>/g; s#postgresql://[^@]+@#postgresql://<redacted>@#g'
+
+      - name: Tear down and remove temporary credentials
+        if: always()
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.mock.yml down -v --remove-orphans --timeout 20 || true
+          rm -rf .env .env.aws .keys

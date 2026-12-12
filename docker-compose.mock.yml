@@ -1,0 +1,53 @@
+# Offline demonstration override: route `platform-model` to a deterministic
+# mock upstream instead of AWS Bedrock.
+#
+# Use only with an explicit second -f flag:
+#   docker compose -f docker-compose.yml -f docker-compose.mock.yml up -d --wait
+# or via scripts/gateway-up.sh mock. The base file alone is always real
+# Bedrock; there is no automatic fallback between the two modes.
+#
+# What changes in mock mode
+# - a mock-upstream service (standard-library Python, no published port)
+# - the gateway loads litellm/config.mock.yaml (same alias, mock upstream)
+# - the AWS credential env file is removed from the gateway (`!reset`), so
+#   mock mode neither requires nor receives AWS credentials
+# Everything else (admin key, database, 127.0.0.1 binding, health checks)
+# is unchanged.
+
+services:
+  mock-upstream:
+    # Exact tag pinned by digest (multi-architecture index for
+    # python:3.13.18-alpine, verified 2026-12-12).
+    image: python:3.13.18-alpine@sha256:b47659d21a60135f52f162f9a9234784dcef99bdbaf6cd57c8486bfd0eddb29d
+    container_name: ai-gateway-mock-upstream
+    restart: unless-stopped
+    user: "65534:65534"
+    read_only: true
+    environment:
+      MOCK_UPSTREAM_PORT: "8080"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+    command: ["python3", "-I", "/app/server.py"]
+    volumes:
+      - ./mock-upstream/server.py:/app/server.py:ro
+    # No `ports`: reachable only from the Compose network as mock-upstream:8080.
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -c
+        - "import urllib.request,sys; r=urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3); sys.exit(0 if r.status==200 else 1)"
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 3s
+
+  litellm:
+    depends_on:
+      mock-upstream:
+        condition: service_healthy
+    volumes:
+      - ./litellm/config.mock.yaml:/app/config.yaml:ro
+    env_file: !reset []
+    environment:
+      GATEWAY_UPSTREAM_MODE: mock

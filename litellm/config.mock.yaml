@@ -1,0 +1,27 @@
+# LiteLLM Proxy configuration for OFFLINE DEMONSTRATION MODE.
+#
+# Selected only by docker-compose.mock.yml. The alias is identical to the real
+# configuration so application clients need no change, but the upstream is the
+# deterministic mock service on the Compose network. Responses are synthetic
+# fixtures labelled as such; they prove gateway integration, access control and
+# client behaviour, not Bedrock availability or model quality.
+
+model_list:
+  - model_name: platform-model
+    litellm_params:
+      model: openai/mock-deterministic-v1
+      api_base: http://mock-upstream:8080/v1
+      # The mock performs no authentication. LiteLLM requires a non-empty
+      # value for the OpenAI-compatible provider; this placeholder is not a
+      # secret and grants nothing.
+      api_key: mock-upstream-no-auth
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  store_model_in_db: false
+  trusted_proxy_ranges: []
+
+litellm_settings:
+  turn_off_message_logging: true
+  json_logs: true
+  drop_params: false

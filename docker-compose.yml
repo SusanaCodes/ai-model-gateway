@@ -1,0 +1,73 @@
+# Local AI model gateway: LiteLLM Proxy in front of AWS Bedrock, backed by PostgreSQL.
+#
+# Security posture
+# - The gateway listens on 127.0.0.1:4000 only. Nothing is reachable from the LAN.
+# - PostgreSQL publishes no ports. It is reachable only from the Compose network.
+# - Compose-level secrets (admin key, salt key, DB password) come from .env.
+# - Short-lived AWS session credentials come from .env.aws, written by
+#   scripts/refresh-aws-credentials.sh. They expire on their own.
+# - Both files are gitignored. See .env.example and .env.aws.example.
+
+services:
+  postgres:
+    # Exact version pinned by digest. The digest is the multi-architecture
+    # index for postgres:17.12-alpine, verified with `docker buildx imagetools
+    # inspect` on 2026-12-12; it covers both arm64 and amd64.
+    image: postgres:17.12-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+    container_name: ai-gateway-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?set in .env}
+    volumes:
+      # PostgreSQL 17 images store data under /var/lib/postgresql/data.
+      # Data survives container recreation; only `docker compose down -v`
+      # removes it.
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\" -h 127.0.0.1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  litellm:
+    # Exact release pinned by digest (multi-architecture index for v1.113.3,
+    # verified 2026-12-12).
+    image: ghcr.io/berriai/litellm:v1.113.3@sha256:64fa7b0363586fbf7bb4498d602cc41fe1b9419d2dda0851a3ff269ff11a3dbb
+    container_name: ai-gateway-litellm
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:4000:4000"
+    env_file:
+      # Short-lived AWS credentials. Optional so the gateway can start before
+      # the first refresh; Bedrock calls fail cleanly until the file exists.
+      - path: .env.aws
+        required: false
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?set in .env}
+      LITELLM_SALT_KEY: ${LITELLM_SALT_KEY:?set in .env}
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      AWS_REGION_NAME: ${AWS_REGION_NAME:-eu-west-1}
+    volumes:
+      - ./litellm/config.yaml:/app/config.yaml:ro
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    healthcheck:
+      # The image ships no curl or wget. /health/readiness is unauthenticated,
+      # makes no upstream model calls and returns 503 if the database is down.
+      test:
+        - CMD
+        - python3
+        - -c
+        - "import urllib.request,sys; r=urllib.request.urlopen('http://127.0.0.1:4000/health/readiness', timeout=5); sys.exit(0 if r.status==200 else 1)"
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+volumes:
+  postgres-data:

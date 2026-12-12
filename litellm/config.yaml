@@ -1,0 +1,43 @@
+# LiteLLM Proxy configuration for the AI model gateway.
+#
+# Applications request the alias `platform-model`. The platform team decides
+# which upstream model that alias resolves to; clients never see provider
+# model IDs or credentials.
+
+model_list:
+  - model_name: platform-model
+    litellm_params:
+      # Amazon Nova Lite via the EU cross-region (geographic) inference profile,
+      # called from Europe (Ireland). Requests are routed only to EU destination
+      # regions (eu-west-1, eu-west-3, eu-central-1, eu-north-1).
+      #
+      # Why not London (eu-west-2): Nova Lite is served on demand there, but this
+      # account's applied Bedrock quotas in eu-west-2 are zero for every model and
+      # are not adjustable via the Service Quotas API. See README "Region and
+      # data residency". Changing this block does not affect clients, who only
+      # ever see the alias above. No automatic regional failover is configured.
+      model: bedrock/eu.amazon.nova-lite-v1:0
+      aws_region_name: eu-west-1
+      # Short-lived session credentials injected from .env.aws.
+      aws_access_key_id: os.environ/AWS_ACCESS_KEY_ID
+      aws_secret_access_key: os.environ/AWS_SECRET_ACCESS_KEY
+      aws_session_token: os.environ/AWS_SESSION_TOKEN
+
+general_settings:
+  # Admin credential for management endpoints and the UI. Applications must
+  # use issued virtual keys, never this value.
+  master_key: os.environ/LITELLM_MASTER_KEY
+  # Models are defined in this file, not the database, so changes are
+  # reviewable in version control.
+  store_model_in_db: false
+  # Clients connect directly, with no reverse proxy in front. An empty list
+  # makes the peer address authoritative so failed admin sign-ins are
+  # throttled per source address.
+  trusted_proxy_ranges: []
+
+litellm_settings:
+  # Do not write prompt or completion content to logs.
+  turn_off_message_logging: true
+  json_logs: true
+  # Fail fast on unknown request parameters rather than silently dropping them.
+  drop_params: false

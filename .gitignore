@@ -1,0 +1,43 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+!.env.aws.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials
+credentials.*
+aws-credentials*
+.aws/
+
+# Generated application keys and runtime artefacts
+*.secret
+/secrets/
+/keys/
+evidence/raw/
+*.log
+logs/
+
+# PostgreSQL data (when a bind mount is used instead of a named volume)
+postgres-data/
+pgdata/
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Editor and OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Application keys issued by the gateway for demonstration runs
+.keys/

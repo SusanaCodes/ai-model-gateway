@@ -1,0 +1,24 @@
+{
+  "incident_id": "INC-2048",
+  "severity": "SEV2",
+  "service": "orders-api",
+  "opened_at": "2026-12-11T22:14:00Z",
+  "summary": "Elevated 5xx rate on orders-api after deployment 2026.12.11-3",
+  "timeline": [
+    {"time": "22:14", "event": "Alert: orders-api 5xx ratio 4.8% (threshold 1%)"},
+    {"time": "22:21", "event": "On-call confirmed errors are HTTP 503 from the payment-adapter dependency"},
+    {"time": "22:30", "event": "Rolled orders-api back to 2026.12.11-2; 5xx ratio fell to 0.3%"},
+    {"time": "22:45", "event": "payment-adapter connection pool found exhausted; pool size raised from 20 to 40 as a temporary mitigation"},
+    {"time": "23:10", "event": "Error ratio stable at 0.2% for 25 minutes"}
+  ],
+  "current_mitigations": [
+    "orders-api running previous release 2026.12.11-2",
+    "payment-adapter pool size temporarily doubled"
+  ],
+  "unknowns": [
+    "Root cause of pool exhaustion in release -3 not yet confirmed",
+    "Whether the pool size change affects the downstream payment provider's rate limits"
+  ],
+  "owner": "platform on-call",
+  "next_review": "2026-12-12T09:00:00Z"
+}
