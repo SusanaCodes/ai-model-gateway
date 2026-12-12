@@ -71,8 +71,16 @@ standard-library Python with no third-party dependencies.
 
 ## Quick start (no AWS credentials)
 
-Requires Docker with Compose v2, Python 3.12+, `jq`, `curl`, `openssl`.
-Tested on macOS (Apple Silicon, bash 3.2) and designed for Ubuntu runners.
+Requires Docker with Compose v2.24+, Python 3.12+, `jq`, `curl`, `openssl`,
+and Gitleaks for `scripts/secret-scan.sh`. Tested on macOS (Apple Silicon,
+bash 3.2) and reproduced on a clean checkout; the CI workflow runs the same
+steps on Ubuntu.
+
+Only one gateway stack can run per host: the services use fixed container
+names (`ai-gateway-*`) and the gateway binds `127.0.0.1:4000`. To run a second
+copy, for example a clean checkout, stop the first with `docker compose down`
+(the database volume is kept) and give the second its own
+`COMPOSE_PROJECT_NAME` so it gets its own volume.
 
 ```bash
 ./scripts/bootstrap-env.sh          # random admin key, salt key, DB password into .env (mode 600)
@@ -223,8 +231,9 @@ summary:
 - **No tenant isolation claim.** Keys are restricted to an alias and denied
   management routes, but all applications share one gateway, one upstream
   identity and one database. Teams, budgets and rate limits are later work.
-- **Local only.** No TLS, single replica, secrets in local files rather than a
-  managed store, Admin UI reachable on loopback with the admin key.
+- **Local only.** No TLS, single replica, one stack per host (fixed container
+  names and port), secrets in local files rather than a managed store, Admin
+  UI reachable on loopback with the admin key.
 - **Credential refresh is manual** and the gateway container must be
   recreated to pick up new AWS credentials.
 - **Observability is minimal**: JSON logs with content suppressed; no tracing

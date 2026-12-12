@@ -71,7 +71,8 @@ produced.
 | 3.8 | Summariser continues receiving successful responses with its original key | PASS (mock); NOT VERIFIED (bedrock: completion skipped) | mock |
 | 3.9 | Only demonstration-generated keys cleaned up | PASS (control key test, mock); PASS (abort cleanup, both) | both |
 | 3.10 | Second complete run with fresh keys | PASS (mock, full); PASS (bedrock, lifecycle only) | both |
-| 3.11 | CI workflow for the deterministic tests, least privilege, pinned, timeouts, cleanup | PASS (file, YAML, local equivalent); remote run NOT VERIFIED | n/a |
+| 3.11 | CI workflow for the deterministic tests, least privilege, pinned, timeouts, cleanup | PASS (file, YAML, local equivalent); remote run see section 12 | n/a |
+| 3.14 | Mock demonstration reproducible from a clean checkout without AWS credentials or local state | PASS | mock |
 | 3.12 | Mock mode requires and receives no AWS credentials | PASS | mock |
 | 3.13 | No credentials in process arguments, logs or evidence | PASS | both |
 
@@ -320,3 +321,45 @@ warnings as errors; two demonstration cycles with 22 PASS lines each and 0
 shared aliases; aborted run cleaned up both keys; stale key file recovered
 with `HTTP 404 ... removed stale .keys/incident-handover.key`; gateway check
 all PASS.
+
+## 11. Clean-checkout reproduction (commit `689f16a`, 11:58 UTC)
+
+Purpose: prove the committed repository reproduces the offline demonstration
+with nothing but the README, on a host with no prior state for it.
+
+Isolation: the original stack was stopped (`docker compose down`, volume kept)
+so that no container was listening on port 4000 and no `ai-gateway-*`
+container existed. The commit was cloned into an empty directory; the clone
+contained no `.env`, `.env.aws` or `.keys/`. `COMPOSE_PROJECT_NAME` was set to
+`ai-gateway-clean`, giving the clone its own network and database volume. All
+three containers carried the compose project label `ai-gateway-clean` and the
+clone's working directory.
+
+Following the README quick start only:
+
+```
+./scripts/bootstrap-env.sh      created .env (mode 600) with generated secrets; values not displayed
+./scripts/gateway-up.sh mock    UPSTREAM MODE: mock ... gateway reports platform-model -> openai/mock-deterministic-v1 ... mode confirmed
+./scripts/demo-run.sh           cycle 1: 22 PASS, SUMMARY mode=mock failures=0 blocked=0, exit 0
+./scripts/demo-run.sh           cycle 2: 22 PASS, SUMMARY mode=mock failures=0 blocked=0, exit 0
+                                aliases shared between the two cycles: 0
+GATEWAY_UPSTREAM_MODE=mock python3 -W error::ResourceWarning tests/test_gateway_integration.py
+                                Ran 5 tests  OK
+./scripts/secret-scan.sh        PASS no secrets in the tracked set (30 files); findings only in the clone's gitignored .env
+```
+
+The gateway container held one `AWS_*` variable, `AWS_REGION_NAME` from the
+base Compose file, and none of the three credential variables. After the run
+the clone's containers, network, volume and files were removed; the original
+volume `ai-model-gateway_postgres-data` was untouched and the original stack
+was restarted.
+
+Findings from the reproduction, corrected in the documentation commit that
+follows: Gitleaks was missing from the README prerequisites, and the
+one-stack-per-host constraint (fixed container names, port 4000) was not
+documented.
+
+## 12. GitHub Actions
+
+Not yet executed remotely at the time of this section's writing; results are
+appended below once the repository is published.
