@@ -111,7 +111,12 @@ Account-level facts, all read-only queries on 2026-12-12:
   and 4,000,000 tokens per minute. None adjustable via the Service Quotas API;
   no quota change requests on record.
 - Applied quotas in `eu-west-1` for the EU profile: 400 requests and 400,000
-  tokens per minute; daily tokens at the AWS default.
+  tokens per minute; daily tokens at the AWS default (read 10:50 UTC).
+- Re-read 17:44 UTC (follow-up ticket): the cross-region quotas for Nova Lite
+  in `eu-west-1` now report 0 requests per minute, 0 tokens per minute and
+  0 "max tokens per day" (the daily quota is not adjustable). This is
+  consistent with the throttle message below and with a new-account
+  verification hold. No quota change was requested.
 - EU inference profile `eu.amazon.nova-lite-v1:0`: `SYSTEM_DEFINED`, `ACTIVE`,
   destinations `eu-central-1, eu-north-1, eu-west-1, eu-west-3` (read from the
   profile). London is neither a source nor a destination.
@@ -126,7 +131,16 @@ Every completion attempt, direct or via the gateway, in either region:
 10:52Z  eu-west-1  gateway  429 litellm.RateLimitError: BedrockException - Too many tokens per day ...
 11:35Z  eu-west-1  direct   ThrottlingException: Too many tokens per day ...   (final review, fresh session)
 11:35Z  eu-west-1  gateway  429 BedrockException - Too many tokens per day ...   (final review)
+17:44Z  eu-west-1  direct   ThrottlingException: Too many tokens per day ...   (follow-up ticket, fresh session)
 ```
+
+The follow-up re-check on 2026-12-12 at 17:44 UTC used a fresh 15-minute
+session for the same sandbox identity; the inference profile was still
+`ACTIVE` with the same four EU destinations, and the single direct
+invocation (16 max tokens) was rejected before any tokens were generated.
+Because the account hold persisted, the live Bedrock demonstration, the
+live client runs and the Bedrock clean-checkout reproduction remain
+BLOCKED and were not attempted; no mock result is reported as live.
 
 The gateway log shows the signed request reaching
 `bedrock-runtime.eu-west-1.amazonaws.com/model/eu.amazon.nova-lite-v1:0/converse`;
