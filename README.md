@@ -8,6 +8,10 @@ provider credentials held only by the gateway.
 Everything runs locally in Docker Compose. A deterministic offline mode
 reproduces the full demonstration and test suite without any AWS credentials.
 
+**Verified on 29 December 2026.** [Both GitHub Actions workflows passed](docs/verification.md#12-github-actions)
+on `d0530bc`. The integration tests used the mock upstream. A live Amazon
+Bedrock completion remains unverified.
+
 - [The problem](#the-problem)
 - [Architecture and trust boundaries](#architecture-and-trust-boundaries)
 - [Quick start (no AWS credentials)](#quick-start-no-aws-credentials)
@@ -201,12 +205,10 @@ declines them. Real model completions are therefore BLOCKED, not verified.
 | Admin sign-in throttled per source (`trusted_proxy_ranges: []`) | Clients connect directly, so the peer address is authoritative | Must change if a reverse proxy is added |
 | Secret scanning locally and in CI, no allow-list | Findings in gitignored files prove the control; findings in tracked files fail | Occasional manual triage |
 
-CI (`.github/workflows/`): `permissions: {}` with `contents: read` per job,
-actions pinned to commits, Gitleaks fetched as a checksum-verified binary,
-run-local random secrets, and `always()` teardown. The workflows have been
-validated as YAML and run as equivalent local commands; they have not yet
-executed remotely because nothing has been pushed: the repository is not yet
-published (see `docs/verification.md` section 13).
+The [CI workflows](.github/workflows/) grant each job read access to repository
+contents and pin actions to specific commits. The security job verifies the
+Gitleaks binary against a pinned checksum. The integration job generates
+temporary credentials and runs its cleanup step even if a test fails.
 
 ## Verification evidence
 
@@ -223,8 +225,8 @@ summary:
   cycles with fresh keys, the full integration suite.
 - Blocked (AWS account state): any real Bedrock completion, directly or via
   the gateway.
-- Not verified: remote execution of the CI workflows; publication to GitHub
-  (CLI re-authentication pending).
+- GitHub Actions verified the secret scans and mock integration tests on
+  the first push to `main`. See [the run details](docs/verification.md#12-github-actions).
 
 ## Limitations and production considerations
 

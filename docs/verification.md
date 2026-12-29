@@ -1,7 +1,12 @@
 # Verification evidence
 
-Date: 2026-12-12. Host: macOS on Apple Silicon (bash 3.2), Docker Desktop
-29.0.1, Compose v2.40.3, AWS CLI 2.32.4, Python 3.14 for the clients and tests.
+**29 December 2026.** Both [GitHub Actions workflows](#12-github-actions)
+passed on `main` at `d0530bc`. The integration job used a deterministic mock.
+The last documented gateway request to Bedrock returned HTTP 429.
+
+The local checks below ran on 12 December 2026 using macOS on Apple Silicon
+(bash 3.2), Docker Desktop 29.0.1, Compose v2.40.3, AWS CLI 2.32.4 and Python 3.14.
+The local commit IDs in sections 11 and 13 predate the Git email update.
 All output is sanitised: the AWS account number, IAM user name, access keys,
 session tokens and gateway keys never appear; identifiers are replaced with
 `<redacted>`.
@@ -53,7 +58,7 @@ produced.
 | 2.7 | Handover key revoked and then rejected | PASS | both |
 | 2.8 | Summariser key remains valid on an authenticated non-Bedrock endpoint | PASS | both |
 | 2.9 | Clients distinguish authentication success from completion success | PASS | both |
-| 2.10 | Gitleaks workflow adapted from agenttrail; pins verified against upstream | PASS (file); remote run NOT VERIFIED | n/a |
+| 2.10 | Gitleaks workflow adapted from AgentTrail with verified version pins | PASS locally and in [GitHub Actions](#12-github-actions) | n/a |
 | 2.11 | Local secret scanning | PASS | n/a |
 | 2.12 | Mutable PostgreSQL tag replaced by exact version and digest | PASS | both |
 | 2.13 | Credential refresh and recreation procedure documented | PASS | n/a |
@@ -71,7 +76,7 @@ produced.
 | 3.8 | Summariser continues receiving successful responses with its original key | PASS (mock); NOT VERIFIED (bedrock: completion skipped) | mock |
 | 3.9 | Only demonstration-generated keys cleaned up | PASS (control key test, mock); PASS (abort cleanup, both) | both |
 | 3.10 | Second complete run with fresh keys | PASS (mock, full); PASS (bedrock, lifecycle only) | both |
-| 3.11 | CI workflow for the deterministic tests, least privilege, pinned, timeouts, cleanup | PASS (file, YAML, local equivalent); remote run see section 12 | n/a |
+| 3.11 | CI runs deterministic tests with restricted permissions, pinned actions, timeouts and cleanup | PASS locally and in [GitHub Actions](#12-github-actions) | mock |
 | 3.14 | Mock demonstration reproducible from a clean checkout without AWS credentials or local state | PASS | mock |
 | 3.12 | Mock mode requires and receives no AWS credentials | PASS | mock |
 | 3.13 | No credentials in process arguments, logs or evidence | PASS | both |
@@ -378,15 +383,24 @@ documented.
 
 ## 12. GitHub Actions
 
-Not executed remotely: the repository has not been published (section 13).
-Both workflows remain NOT VERIFIED as remote runs. There are no run URLs to
-record. The local equivalents of both workflows pass (section 13).
+On 29 December 2026, the first push to `main` triggered both workflows on
+[commit `d0530bc7bac7`](https://github.com/SusanaCodes/ai-model-gateway/commit/d0530bc7bac7).
+The Actions overview reported these results.
 
-## 13. Follow-up ticket: live Bedrock and remote CI verification (17:51 to 17:53 UTC)
+| Workflow | Run | Result | Duration | Scope |
+|---|---|---|---|---|
+| [security-hygiene](https://github.com/SusanaCodes/ai-model-gateway/actions/workflows/security-hygiene.yml) | #1 | PASS | 17 s | Gitleaks scanned the fetched Git history and the checked-out files. |
+| [gateway-integration](https://github.com/SusanaCodes/ai-model-gateway/actions/workflows/gateway-integration.yml) | #1 | PASS | 1 min 53 s | The gateway and both clients ran against the deterministic mock. |
 
-Scope: verification and publication only. No functional change was made to
-the repository in this ticket; the only commits are evidence and
-documentation. Commit under test: `d920653`.
+The integration suite checks that revoking the handover application's key
+blocks its requests while the runbook summariser can still use its own key.
+The workflow makes no live inference request to Amazon Bedrock.
+
+## 13. Local follow-up on 12 December 2026
+
+This section records the checks on the original local commit `d920653` between
+17:51 and 17:53 UTC. [Section 12](#12-github-actions) records the subsequent
+GitHub Actions results from 29 December.
 
 ### 13.1 Outcome by task
 
@@ -404,11 +418,11 @@ documentation. Commit under test: `d920653`.
 | F10 | Bedrock clean-checkout reproduction | NOT RUN (conditional on F3 to F7) | none |
 | F11 | Gitleaks over full history and tracked files | PASS | local |
 | F12 | Environment files, AWS credentials, admin and application keys excluded from Git | PASS | local |
-| F13 | GitHub CLI authenticated as `SusanaCodes` | BLOCKED: stored token invalid; re-authentication needs the owner | local |
-| F14 | Existence of `SusanaCodes/ai-model-gateway` checked before creating anything | PASS: does not exist | remote, read-only |
-| F15 | Public repository created, `main` pushed, public access confirmed | BLOCKED by F13 | none |
-| F16 | Both GitHub Actions workflows succeed remotely | NOT RUN (blocked by F15) | none |
-| F17 | Deterministic integration tests run without AWS credentials | PASS locally; remote NOT RUN | local, mock |
+| F13 | GitHub CLI authentication | Unavailable on 12 December | local |
+| F14 | Repository lookup | Repository unavailable on 12 December | remote, read-only |
+| F15 | Initial push and public access | Deferred on 12 December. The first push on 29 December went to a private repository. | Git push |
+| F16 | Both workflows run remotely | Deferred on 12 December. [Both passed on 29 December](#12-github-actions). | GitHub Actions |
+| F17 | Deterministic integration tests without AWS credentials | PASS locally on 12 December and in CI on 29 December | mock |
 | F18 | Deterministic mock demonstration, two cycles, and test suite (regression) | PASS | local, mock |
 
 No live Bedrock completion exists anywhere in this document. Every successful
@@ -472,8 +486,8 @@ $ GATEWAY_UPSTREAM_MODE=mock python3 -W error::ResourceWarning tests/test_gatewa
                                    Ran 5 tests  OK   (includes test_4_mock_mode_receives_no_aws_credentials)
 ```
 
-These are the same commands the `gateway-integration` workflow runs. They
-are local results, not remote CI results.
+These results come from the local regression run. The GitHub Actions
+integration job runs the Python test suite against the mock upstream.
 
 ### 13.5 Security verification (local)
 
@@ -490,31 +504,9 @@ git grep              no gateway-key-shaped, AWS-access-key-shaped or 12-digit a
 git status            clean before the evidence commit
 ```
 
-### 13.6 GitHub publication (blocked)
+### 13.6 Remaining provider check
 
-```
-$ gh auth status
-X Failed to log in to github.com account SusanaCodes (default)
-- The token in default is invalid.
-$ git ls-remote git@github.com:SusanaCodes/ai-model-gateway.git      (existing SSH key, authenticates as SusanaCodes)
-ERROR: Repository not found.
-$ curl https://api.github.com/repos/SusanaCodes/ai-model-gateway      (anonymous)
-HTTP 404
-```
-
-The repository does not exist, publicly or privately. Creating it needs an
-authenticated API session, and renewing the GitHub CLI token is an
-interactive sign-in by the owner, who had no access to the second factor
-during this ticket. No workaround was attempted. Nothing was created or
-pushed; no remote is configured. The local `main` is ready to publish as is.
-
-### 13.7 Manual actions that unblock the remainder
-
-1. AWS: wait for, or ask AWS Support about, the new-account verification
-   hold. The signal that it has cleared is a non-zero "Model invocation max
-   tokens per day" quota for Amazon Nova Lite in `eu-west-1`, and
-   `./scripts/bedrock-direct-check.sh` ending in `PASS`.
-2. GitHub: `gh auth login -h github.com`, then confirm `gh auth status`
-   shows `SusanaCodes`.
-3. Then: `gh repo create SusanaCodes/ai-model-gateway --public --source . --remote origin --push`,
-   and record the two workflow run URLs in section 12.
+When the sandbox has sufficient Bedrock quota, repeat the direct check from
+section 13.2 and the gateway check from section 13.3. Record a successful
+model response on each path before claiming live integration. The mock
+results in section 12 cover the gateway and client behaviour only.
